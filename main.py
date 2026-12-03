@@ -71,9 +71,9 @@ def main(request: Request):
     architecture_uname_raw = platform.uname().machine
 
     target_image_base = os.environ.get("TARGET_IMAGE_BASE", "localhost:5005")
-    if request.url.path[1:] == "SHA256SUMS":
+    if "SHA256SUMS" in  request.url.path[1:]:
         target_image = (
-            f"{target_image_base}/{request.url.path[1:].lower()}:latest"
+            f"{target_image_base}/{request.url.path[1:].lower().replace(".", "-")}:latest"
         )
         logger.debug(f"Target image: {target_image}")
 
@@ -85,12 +85,15 @@ def main(request: Request):
         selected_artifact = manifest_config["layers"][0]["digest"]
         logger.debug(f"Artifact: {selected_artifact}")
 
+
+        req_image = request.url.path[1:].lower().replace(".", "-")
+
         with subprocess.Popen(
             [
                 "oras",
                 "blob",
                 "fetch",
-                f"{target_image_base}/{request.url.path[1:].lower()}@{selected_artifact}",
+                f"{target_image_base}/{req_image}@{selected_artifact}",
                 "--no-tty",
                 "-o",
                 "/dev/stdout",
@@ -111,7 +114,7 @@ def main(request: Request):
     # FIXME: THIS IS _NOT_ a good, portable implementation, figure out a better way of handling that later.
     request_path_full: str = request.url.path[1:]
     path_underscores = request_path_full.split(sep="_")
-    image_name = path_underscores[0]
+    image_name = path_underscores[0].lower()
     image_version = path_underscores[1]
     image_architecture_systemd = path_underscores[2].split(".")[0]
     component_name_full = (
@@ -121,7 +124,7 @@ def main(request: Request):
     )
     guid_partition = path_underscores[2].split(".")[2]
 
-    registry_image = f"{target_image_base}/{component_name_full}:{image_version}_{image_architecture_systemd}_{guid_partition}"
+    registry_image = f"{target_image_base}/{image_name}/{component_name_full}:{image_version}_{image_architecture_systemd}_{guid_partition}"
 
     manifest_config = json.loads(
         fetch_manifest(

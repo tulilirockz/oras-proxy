@@ -5,19 +5,33 @@ gen-images:
         mkosi build -C ./oras-proxy-test-image -B
     done
 
-upload-usr:
+upload:
     #!/usr/bin/env bash
     set -xeuo pipefail
     # Testing specifically /usr because thats the _Base_ of everything, lets see if that works specifically FOR NOW
 
     IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
-    find oras-proxy-test-image/mkosi.output/ -iname "*\.usr*\.raw*" | while IFS= read -r ARTIFACT ; do
-        # %M_@v_%a.usr-%a.@u.raw
+
+    find oras-proxy-test-image/mkosi.output/ -iname "*\.efi*" | while IFS= read -r ARTIFACT ; do
         # %M_@v_%a.efi
-        #  GPT partition UUID 
 
         PARSEABLE_ARTIFACT="$(basename "${ARTIFACT}")"
-        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}")"
+        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}" | tr '[:upper:]' '[:lower:]')"
+        IMAGE_VERSION="$(cut -f2 -d_ <<< "${PARSEABLE_ARTIFACT}")"
+        IMAGE_ARCHITECTURE="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f1 -d.)"
+
+        NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
+        pushd "$(dirname ${ARTIFACT})"
+        # Any other UKIs will be determined by `uki_${COMPONENT_NAME_HERE}`
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/uki:${IMAGE_VERSION}-${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
+        popd
+    done
+
+    find oras-proxy-test-image/mkosi.output/ -iname "*\.usr*\.raw*" | while IFS= read -r ARTIFACT ; do
+        # %M_@v_%a.usr-%a.@u.raw
+
+        PARSEABLE_ARTIFACT="$(basename "${ARTIFACT}")"
+        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}" | tr '[:upper:]' '[:lower:]')"
         IMAGE_VERSION="$(cut -f2 -d_ <<< "${PARSEABLE_ARTIFACT}")"
         IMAGE_ARCHITECTURE="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f1 -d.)"
         COMPONENT_NAME_FULL="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f2 -d. | sed "s/-${IMAGE_ARCHITECTURE}//")"
@@ -25,21 +39,25 @@ upload-usr:
 
         NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
         pushd "$(dirname ${ARTIFACT})"
-        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}_${GUID_PARTITION}" "${PARSEABLE_ARTIFACT}"
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}_${GUID_PARTITION}" "${PARSEABLE_ARTIFACT}"
         popd
     done
     # Sample out: Pushed [registry] localhost:5005/usr:20261203022733703273514_x86-64_7bc08955ede3246bc0cf785b91b41370
 
-upload-usr-shasums:
+upload-shasums $KEY_TO_BE_USED:
     #!/usr/bin/env bash
     set -xeuo pipefail
     mkdir -p cache
     pushd ./oras-proxy-test-image/mkosi.output/
     sha256sum *.usr*.raw* | tee ../../cache/SHA256SUMS
     popd
+    gpg --output "./cache/SHA256SUMS.gpg" --local-user "${KEY_TO_BE_USED}" --detach-sign "./cache/SHA256SUMS"
+
     IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
     pushd cache
     oras push "${IMAGE_REGISTRY}/sha256sums:latest" SHA256SUMS
+    oras push "${IMAGE_REGISTRY}/sha256sums-gpg:latest" SHA256SUMS.gpg
+    oras push "${IMAGE_REGISTRY}/sha256sums-sha256-asc:latest" SHA256SUMS.gpg
     popd
 
 
