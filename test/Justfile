@@ -1,0 +1,47 @@
+gen-images:
+    #!/usr/bin/env bash
+    # This is so we have around 5~ images so we can publish them to the registries/update off of them
+    for _ in $(seq 1 5) ; do
+        mkosi build -C ./oras-proxy-test-image -B
+    done
+
+upload-usr:
+    #!/usr/bin/env bash
+    set -xeuo pipefail
+    # Testing specifically /usr because thats the _Base_ of everything, lets see if that works specifically FOR NOW
+
+    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
+    find oras-proxy-test-image/mkosi.output/ -iname "*\.usr*\.raw*" | while IFS= read -r ARTIFACT ; do
+        # %M_@v_%a.usr-%a.@u.raw
+        # %M_@v_%a.efi
+        #  GPT partition UUID 
+
+        PARSEABLE_ARTIFACT="$(basename "${ARTIFACT}")"
+        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}")"
+        IMAGE_VERSION="$(cut -f2 -d_ <<< "${PARSEABLE_ARTIFACT}")"
+        IMAGE_ARCHITECTURE="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f1 -d.)"
+        COMPONENT_NAME_FULL="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f2 -d. | sed "s/-${IMAGE_ARCHITECTURE}//")"
+        GUID_PARTITION="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f3 -d.)"
+
+        NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
+        pushd "$(dirname ${ARTIFACT})"
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}_${GUID_PARTITION}" "${PARSEABLE_ARTIFACT}"
+        popd
+    done
+    # Sample out: Pushed [registry] localhost:5005/usr:20261203022733703273514_x86-64_7bc08955ede3246bc0cf785b91b41370
+
+upload-usr-shasums:
+    #!/usr/bin/env bash
+    set -xeuo pipefail
+    mkdir -p cache
+    pushd ./oras-proxy-test-image/mkosi.output/
+    sha256sum *.usr*.raw* | tee ../../cache/SHA256SUMS
+    popd
+    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
+    pushd cache
+    oras push "${IMAGE_REGISTRY}/sha256sums:latest" SHA256SUMS
+    popd
+
+
+registry:
+    "${CONTAINER_MANAGER:-podman}" run -d --name "${1:-"registry"}" -p "${2:-"5005"}:5000" "${3:-docker.io/distribution/distribution:latest}"

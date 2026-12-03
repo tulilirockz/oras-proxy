@@ -1,0 +1,16 @@
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+# WIP please change this to whatever you need
+Path=http://192.168.1.2:8000
+MatchPattern=%M_@v_%a.usr-%a-verity.@u.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=%M_@v_verity
+MatchPartitionType=usr-verity
+PartitionFlags=0
+ReadOnly=1

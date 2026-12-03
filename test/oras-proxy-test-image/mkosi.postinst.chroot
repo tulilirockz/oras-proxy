@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -xeuo pipefail
+# REMOVE THIS. this is useful for testing oras-proxy :3
+usermod --password $(echo testvm | openssl passwd -1 -stdin) root
+echo "PermitRootLogin yes" > /etc/ssh/sshd_config.d/root_login.conf
