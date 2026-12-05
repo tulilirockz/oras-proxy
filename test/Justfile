@@ -12,6 +12,23 @@ upload:
 
     IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
 
+    # Components!
+    find oras-proxy-test-image/mkosi.output/ -iname "*_*_*_*\.raw*" -not -iname "*\.usr*\.raw*" | while IFS= read -r ARTIFACT ; do
+        # %M_@v_%a.efi
+
+        PARSEABLE_ARTIFACT="$(basename "${ARTIFACT}")"
+        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}" | tr '[:upper:]' '[:lower:]')"
+        COMPONENT_NAME_FULL="$(cut -f2 -d_ <<< "${PARSEABLE_ARTIFACT}")"
+        IMAGE_VERSION="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}")"
+        IMAGE_ARCHITECTURE="$(cut -f4 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f1 -d.)"
+
+        NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
+        pushd "$(dirname ${ARTIFACT})"
+        # Any other UKIs will be determined by `uki_${COMPONENT_NAME_HERE}`
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
+        popd
+    done
+
     find oras-proxy-test-image/mkosi.output/ -iname "*\.efi*" | while IFS= read -r ARTIFACT ; do
         # %M_@v_%a.efi
 
@@ -49,7 +66,9 @@ upload-shasums $KEY_TO_BE_USED:
     set -xeuo pipefail
     mkdir -p cache
     pushd ./oras-proxy-test-image/mkosi.output/
-    sha256sum *.usr*.raw* | tee ../../cache/SHA256SUMS
+    sha256sum *.usr*.raw* | tee -a ../../cache/SHA256SUMS
+    sha256sum *.efi* | tee -a ../../cache/SHA256SUMS
+    sha256sum *_*_*_*.raw* | tee -a ../../cache/SHA256SUMS
     popd
     gpg --output "./cache/SHA256SUMS.gpg" --local-user "${KEY_TO_BE_USED}" --detach-sign "./cache/SHA256SUMS"
 

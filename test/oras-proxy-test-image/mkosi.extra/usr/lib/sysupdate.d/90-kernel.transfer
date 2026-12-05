@@ -1,0 +1,20 @@
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+# WIP please change this to whatever you need
+Path=http://192.168.1.2:8000
+MatchPattern=%M_@v_%a.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=%M_@v_%a+@l-@d.efi \
+             %M_@v_%a+@l.efi \
+             %M_@v_%a.efi
+Mode=0600
+TriesLeft=3
+TriesDone=0
+InstancesMax=2

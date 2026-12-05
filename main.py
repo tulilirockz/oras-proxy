@@ -106,10 +106,6 @@ def main(request: Request):
 
         return
 
-    # We are implementing these two
-    # MatchPattern=%M_@v_%a.efi
-    # MatchPattern=%M_@v_%a.usr-%a.@u.raw
-
     # FIXME: THIS IS _NOT_ a good, portable implementation, figure out a better way of handling that later.
     request_path_full: str = request.url.path[1:]
     path_underscores = request_path_full.split(sep="_")
@@ -117,14 +113,24 @@ def main(request: Request):
     image_version = path_underscores[1]
     image_architecture_systemd = path_underscores[2].split(".")[0]
 
-    if not len(path_underscores) == 3:
+    if len(path_underscores) < 3:
         print("Could not parse format properly")
         return
 
-    # We are dealing with an UKI now
+    # This is so jank Oh My God
     if request_path_full.split(".")[-1] == "efi":
+        # MatchPattern=%M_@v_%a.efi
+        # We are dealing with an UKI now
         registry_image = f"{target_image_base}/{image_name}/uki:{image_version}_{image_architecture_systemd}"
+    elif len(request_path_full.split("_")) == 4:
+        # MatchPattern=%M_sysext-name-here_@v_%a.raw
+        image_version = path_underscores[2]
+        image_architecture_systemd = path_underscores[3].split(".")[0]
+
+        registry_image = f"{target_image_base}/{image_name}/{path_underscores[1]}:{image_version}_{image_architecture_systemd}"
+        print(registry_image)
     else:
+        # MatchPattern=%M_@v_%a.usr-%a.@u.raw
         component_name_full = (
             path_underscores[2]
             .split(".")[1]

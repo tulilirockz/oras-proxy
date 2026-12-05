@@ -1,0 +1,15 @@
+[Transfer]
+ProtectVersion=%A
+Features=sample-sysext
+
+[Source]
+Type=url-file
+# WIP please change this to whatever you need
+Path=http://192.168.1.2:8000
+MatchPattern=%M_sample-sysext_@v_%a.raw
+
+[Target]
+Type=regular-file
+Path=/var/lib/extensions/
+MatchPattern=%M_sample-sysext_@v_%a.raw
+InstancesMax=2
