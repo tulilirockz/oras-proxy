@@ -23,7 +23,7 @@ upload:
         NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
         pushd "$(dirname ${ARTIFACT})"
         # Any other UKIs will be determined by `uki_${COMPONENT_NAME_HERE}`
-        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/uki:${IMAGE_VERSION}-${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/uki:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
         popd
     done
 
