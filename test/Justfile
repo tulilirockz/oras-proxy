@@ -1,3 +1,5 @@
+just := just_executable()
+
 gen-images:
     #!/usr/bin/env bash
     # This is so we have around 5~ images so we can publish them to the registries/update off of them
@@ -82,3 +84,17 @@ upload-shasums $KEY_TO_BE_USED:
 
 registry:
     "${CONTAINER_MANAGER:-podman}" run -d --name "${1:-"registry"}" -p "${2:-"5005"}:5000" "${3:-docker.io/distribution/distribution:latest}"
+
+# This is so updatectl works ootb
+generate-pubring $KEY_TO_BE_USED:
+    #!/usr/bin/env bash
+    set -xeuo pipefail
+    PUBKEY="$(mktemp)"
+    gpg --output "${PUBKEY}" --export "${KEY_TO_BE_USED}"
+    gpg --no-default-keyring --keyring oras-proxy-test-image/mkosi.extra/usr/lib/systemd/import-pubring.pgp --import "${PUBKEY}"
+
+iterate-all $KEY_TO_BE_USED:
+    {{ just }} generate-pubring "${KEY_TO_BE_USED}"
+    {{ just }} gen-images
+    {{ just }} upload
+    {{ just }} upload-shasums "${KEY_TO_BE_USED}"
