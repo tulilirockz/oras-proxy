@@ -1,0 +1,199 @@
+---
+name: Build DDI
+on:
+  workflow_call:
+    inputs:
+      image-name:
+        description: "The name of the image to build"
+        required: true
+        type: string
+      image-description:
+        description: "The description of the image to build"
+        required: false
+        type: string
+      image-keywords:
+        description: "Keywords for describing the image in metadata"
+        required: false
+        type: string
+      image-logo-url:
+        description: "Logo URL for image metadata"
+        required: false
+        type: string
+      image-license:
+        description: "License associated with the image"
+        required: false
+        type: string
+      default-tag:
+        description: "Default tag to push to"
+        required: false
+        type: string
+        default: "latest"
+      platforms:
+        description: "The platforms to build the image for"
+        required: false
+        type: string
+        default: "amd64,arm64"
+      checksum-key-id:
+        description: "PGP public key ID for signing checksums"
+        required: true
+        type: string
+      publish:
+        description: "Publish this image"
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      CHECKSUM_PGP_SECRET_KEY:
+        description: "The private key used to sign the image checksums"
+        required: true
+      CHECKSUM_PGP_KEY_PASSWORD:
+        description: "Password for PGP key used for checksums"
+        required: true
+
+env:
+  DEFAULT_TAG: "${{ inputs.default-tag }}"
+  IMAGE_DESC: "${{ inputs.image-description }}"
+  IMAGE_KEYWORDS: "${{ inputs.image-keywords }}"
+  IMAGE_LICENSE: "${{ inputs.image-license }}"
+  IMAGE_LOGO_URL: "${{ inputs.image-logo-url }}"
+  IMAGE_NAME: "${{ inputs.image-name }}"
+  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"
+  INTERACTIVE_RUN: 0 # This is specific to the justfile
+
+jobs:
+  generate_matrix:
+    runs-on: ubuntu-26.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Set matrix
+        id: set-matrix
+        env:
+          PLATFORMS: "${{ inputs.platforms }}"
+        run: |
+          MATRIX="{\"include\":[]}"
+          for platform in $(tr ',' ' ' <<< "${PLATFORMS}") ; do
+            MATRIX="$(jq -c ".include += [{\"platform\": \"${platform}\"}]" <<< "${MATRIX}")"
+          done
+          echo "matrix=${MATRIX}" >> $GITHUB_OUTPUT
+
+  build_push:
+    name: Build and push image
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    timeout-minutes: 120
+    needs: generate_matrix
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.generate_matrix.outputs.matrix) }}
+    runs-on: ${{ matrix.platform == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
+    steps:
+      - name: Free disk space
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
+        with:
+          exclude: |
+            /opt/hostedtoolcache/Python
+          skip-if-available: "64G"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+
+      - name: Install mkosi
+        uses: systemd/mkosi@c1253d117691ed089b986adabb209c4830b631b7 # main
+
+      - name: Render configuration (for debugging)
+        run: mkosi cat-config --debug
+
+      - name: Generate Fake SecureBoot key
+        run: |
+          cd test/oras-proxy-test-image
+          mkosi genkey # DO NOT USE THIS KEY - Do NOT! - This is supposed to be just for testing.
+
+      - name: Import PGP key
+        env:
+          CHECKSUM_PGP_SECRET_KEY: ${{ secrets.CHECKSUM_PGP_SECRET_KEY }}
+          CHECKSUM_PGP_KEY_PASSWORD: ${{ secrets.CHECKSUM_PGP_KEY_PASSWORD }}
+        run: echo -n "${CHECKSUM_PGP_SECRET_KEY}" | gpg --yes --import --batch --passphrase "${CHECKSUM_PGP_KEY_PASSWORD}" 
+
+      - name: Install just
+        shell: bash
+        run: |
+          sudo apt install -y --no-install-recommends just
+
+      - name: Generate Public Keyring for image
+        env:
+          CHECKSUM_KEY_ID: "${{ inputs.checksum-key-id }}"
+          CHECKSUM_PGP_KEY_PASSWORD: ${{ secrets.CHECKSUM_PGP_KEY_PASSWORD }}
+        run: |
+          set -xeuo pipefail
+          cd test
+          just generate-pubring "${CHECKSUM_KEY_ID}" "${CHECKSUM_PGP_KEY_PASSWORD}"
+
+      # We store the following: mkosi.cache for incremental cache, and /var/cache/mkosi for (rootful) package cache
+      - name: Restore mkosi.cache
+        id: restore-mkosi-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            mkosi.cache
+            /var/cache/mkosi
+          key: ${{ inputs.image-name }}-mkosi-cache
+
+      - name: Build image
+        run: |
+          set -xeuo pipefail
+          cd test/oras-proxy-test-image
+          # Privileged builds are required due to `sestatus` not being able to change labels while building if not (Operation Not Permitted(?))
+          sudo mkosi -BBff
+
+      - name: Chmod cache for saving
+        run: |
+          set -e
+          # Cache dir must be accessible to anyone so that the save action works
+          sudo chmod 777 --recursive test/oras-proxy-test-image/mkosi.cache
+          sudo chmod 777 --recursive /var/cache/mkosi
+
+      - name: Save mkosi.cache
+        id: save-mkosi-cache
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            test/oras-proxy-test-image/mkosi.cache
+            /var/cache/mkosi
+          key: ${{ steps.restore-mkosi-cache.outputs.cache-primary-key }}
+
+      - name: Install ORAS
+        if: inputs.publish
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Login to GitHub Container Registry
+        if: inputs.publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${GITHUB_TOKEN}"
+          sudo $(which oras) login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin <<< "${GITHUB_TOKEN}"
+
+      - name: Push to GHCR
+        if: inputs.publish
+        run: |
+          set -xeuo pipefail
+          cd test
+          export PATH="${PATH}:$(dirname "$(which oras)")"
+          # `find` might fail with permission denied for rootfses inside of mkosi.output
+          sudo env PATH=$PATH IMAGE_REGISTRY=$IMAGE_REGISTRY just upload
+
+      - name: Update checksums
+        if: inputs.publish
+        env:
+          CHECKSUM_KEY_ID: "${{ inputs.checksum-key-id }}"
+          CHECKSUM_PGP_KEY_PASSWORD: ${{ secrets.CHECKSUM_PGP_KEY_PASSWORD }}
+        run: |
+          cd test
+          IMAGE_REGISTRY="${IMAGE_REGISTRY}/optest"
+          just increment-shasums "${CHECKSUM_KEY_ID}" "${CHECKSUM_PGP_KEY_PASSWORD}"
