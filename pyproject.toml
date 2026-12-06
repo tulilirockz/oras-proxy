@@ -14,3 +14,6 @@ dev = [
     "basedpyright>=1.39.9",
     "ruff>=0.17.6",
 ]
+
+[tool.fastapi]
+entrypoint = "main:app"
