@@ -4,8 +4,7 @@ Features=sample-sysext
 
 [Source]
 Type=url-file
-# WIP please change this to whatever you need
-Path=http://192.168.1.2:8000
+Path=http://localhost:9676/
 MatchPattern=%M_sample-sysext_@v_%a.raw
 
 [Target]
