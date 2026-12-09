@@ -1,11 +1,3 @@
-# My idea: read registry, expose `$API/registry/`, with `$API/registry/component.raw` or whateve dependingo n the tag
-
-# Example:
-# Path=http://localhost:6767/ghcr.io_tulilirockz_zirconium/ # this would have valid! (usr-VERSION-WHATEVER.raw) files based off of tags in the registry itself
-# Path=https://1270333429.rsc.cdn77.org/nightly/sysupdate/
-# MatchPattern=gnomeos-nvidia-%a_@v.addon.efi gnomeos-nvidia-%a_@v.addon.efi.xz
-
-# Get the URL (ghcr.io/tulilirockz/zirconium/usr:latest), resolve to blob, oras blob fetch to file descriptor. bam done
 import os
 import platform
 import json
@@ -70,7 +62,14 @@ def main(request: Request):
 
     architecture_uname_raw = platform.uname().machine
 
-    target_image_base = os.environ.get("TARGET_IMAGE_BASE", "localhost:5005")
+    try:
+        target_image_base = os.environ["ORAS_PROXY_REGISTRY"]
+    except KeyError:
+        logging.fatal(
+            "Misconfigured environment does not contain default registry for images"
+        )
+        return
+
     if "SHA256SUMS" in request.url.path[1:]:
         target_image = f"{target_image_base}/{request.url.path[1:].lower().replace('.', '-')}:latest"
         logger.debug(f"Target image: {target_image}")
@@ -85,12 +84,14 @@ def main(request: Request):
 
         req_image = request.url.path[1:].lower().replace(".", "-")
 
+        download_image = f"{target_image_base}/{req_image}@{selected_artifact}"
+        logging.debug(f"Accessing {download_image}")
         with subprocess.Popen(
             [
                 "oras",
                 "blob",
                 "fetch",
-                f"{target_image_base}/{req_image}@{selected_artifact}",
+                download_image,
                 "--no-tty",
                 "-o",
                 "/dev/stdout",
@@ -109,7 +110,6 @@ def main(request: Request):
     # FIXME: THIS IS _NOT_ a good, portable implementation, figure out a better way of handling that later.
     request_path_full: str = request.url.path[1:]
     path_underscores = request_path_full.split(sep="_")
-    image_name = path_underscores[0].lower()
     image_version = path_underscores[1]
     image_architecture_systemd = path_underscores[2].split(".")[0]
 
@@ -121,13 +121,13 @@ def main(request: Request):
     if request_path_full.split(".")[-1] == "efi":
         # MatchPattern=%M_@v_%a.efi
         # We are dealing with an UKI now
-        registry_image = f"{target_image_base}/{image_name}/uki:{image_version}_{image_architecture_systemd}"
+        registry_image = f"{target_image_base}/uki:{image_version}_{image_architecture_systemd}"
     elif len(request_path_full.split("_")) == 4:
         # MatchPattern=%M_sysext-name-here_@v_%a.raw
         image_version = path_underscores[2]
         image_architecture_systemd = path_underscores[3].split(".")[0]
 
-        registry_image = f"{target_image_base}/{image_name}/{path_underscores[1]}:{image_version}_{image_architecture_systemd}"
+        registry_image = f"{target_image_base}/{path_underscores[1]}:{image_version}_{image_architecture_systemd}"
         print(registry_image)
     else:
         # MatchPattern=%M_@v_%a.usr-%a.@u.raw
@@ -138,7 +138,7 @@ def main(request: Request):
         )
         guid_partition = path_underscores[2].split(".")[2]
 
-        registry_image = f"{target_image_base}/{image_name}/{component_name_full}:{image_version}_{image_architecture_systemd}_{guid_partition}"
+        registry_image = f"{target_image_base}/{component_name_full}:{image_version}_{image_architecture_systemd}_{guid_partition}"
 
     manifest_config = json.loads(
         fetch_manifest(
