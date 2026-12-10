@@ -141,7 +141,7 @@ jobs:
           path: |
             mkosi.cache
             /var/cache/mkosi
-          key: ${{ inputs.image-name }}-mkosi-cache
+          key: ${{ inputs.image-name }}-mkosi-cache-${{ matrix.platform }}
 
       - name: Build image
         run: |
