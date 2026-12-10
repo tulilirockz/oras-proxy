@@ -12,7 +12,7 @@ app = FastAPI()
 def parse_registry_image(
     request_path_full: str, base_registry: str
 ) -> str | None:
-    if request_path_full == "SHA256SUMS":
+    if "SHA256SUMS" in request_path_full:
         target_image = f"{base_registry}/{request_path_full.lower().replace('.', '-')}:latest"
         return target_image
 
