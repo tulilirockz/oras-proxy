@@ -16,3 +16,5 @@ mkosi.crt
 mkosi.version
 mkosi.rootpw
 .mkosi-private
+*.pgp*
+*.gpg*

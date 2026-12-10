@@ -11,3 +11,4 @@ wheels/
 *.raw
 *.key
 *.gpg
+test/cache/
