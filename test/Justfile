@@ -100,7 +100,7 @@ generate-pubring $KEY_TO_BE_USED $PASSPHRASE_KEY:
     PUBKEY="$(mktemp)"
     INTERACTIVE_RUN="${INTERACTIVE_RUN:-1}"
     if [ "${INTERACTIVE_RUN}" == 0 ] ; then
-        NON_INTERACTIVE_ARGUMENTS=( "--batch" "--passphrase" "${PASSPHRASE_KEY}" )
+        NON_INTERACTIVE_ARGUMENTS=( "--batch" "--passphrase" "${PASSPHRASE_KEY}" "--pinentry-mode" "loopback" "--no-tty")
     fi
     gpg ${NON_INTERACTIVE_ARGUMENTS} --yes --output "${PUBKEY}" --export "${KEY_TO_BE_USED}"
     gpg ${NON_INTERACTIVE_ARGUMENTS} --yes --no-default-keyring --keyring oras-proxy-test-image/mkosi.extra/usr/lib/systemd/import-pubring.pgp --import "${PUBKEY}"
@@ -130,12 +130,13 @@ increment-shasums $KEY_TO_BE_USED $PASSPHRASE_KEY:
 
     INTERACTIVE_RUN="${INTERACTIVE_RUN:-0}"
     if [ "${INTERACTIVE_RUN}" == 0 ] ; then
-        NON_INTERACTIVE_ARGUMENTS=( "--batch" "--passphrase" "${PASSPHRASE_KEY}" )
+        NON_INTERACTIVE_ARGUMENTS=( "--batch" "--passphrase" "${PASSPHRASE_KEY}" "--pinentry-mode" "loopback" "--no-tty")
     fi
 
     gpg ${NON_INTERACTIVE_ARGUMENTS[*]} --output "${SHASUMS_FILE_DIR}/final/SHA256SUMS.gpg" --local-user "${KEY_TO_BE_USED}" --detach-sign "${SHASUMS_FILE_DIR}/final/SHA256SUMS"
     
     pushd "${SHASUMS_FILE_DIR}/final"
+    stat SHA256SUMS SHA256SUMS.gpg || exit 1
     oras push "${IMAGE_REGISTRY}/sha256sums:latest" SHA256SUMS
     oras push "${IMAGE_REGISTRY}/sha256sums-gpg:latest" SHA256SUMS.gpg
     oras push "${IMAGE_REGISTRY}/sha256sums-sha256-asc:latest" SHA256SUMS.gpg
