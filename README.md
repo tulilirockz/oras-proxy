@@ -1,21 +1,60 @@
 # oras-proxy
 
-ORAS proxy for .raw file objects
+Proxy API for utilizing `oras`-pushed discoverable disk images from OCI registries.
 
-```bash
-$ fastapi dev
-$ curl http://localhost:port/ghcr.io/tulilirockz/zirconium/component:latest # This will fetch whatever is the main component for that image!
+<!-- insert-interactable usage here -->
+
+## Motivation
+
+[Discoverable Disk Images](https://uapi-group.org/specifications/specs/discoverable_disk_image/) can be utilized and fetched by systemd-sysupdate for a variety of purposes, mainly [systemd-sysexts](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysext.html) and [operating systems state](https://github.com/systemd/particleos), they are a robust method of packing the binaries and metadata they need to be properly applied to your system, they are fetched from a HTTP source and then applied to your system, this project implements a HTTP source off of an OCI registry so that infrastructure can be used instead of a bucket or HTTP server, this allows the reutilization of already existing infrastructure for OCI registries for this purpose instead, similarly to what is done with [Bootable Containers](https://bootc.dev/bootc/).
+
+<!-- insert-graph-here -->
+
+## Usage
+
+In order to utilize the provided HTTP source, add `oras-proxy`'s host+port to your `.transfer` file and put it in a supported directory (`/usr`, `/usr/local`, `/run`, `/etc` (...))
+
+```ini
+[Transfer]
+ProtectVersion=%A
+
+[Source]
+Type=url-file
+# Oras Proxy's HTTP source here
+Path=http://localhost:9676/ 
+MatchPattern=%M_@v_%a.usr-%a.@u.raw
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=%M_@v
+MatchPartitionType=usr
+PartitionFlags=0
+ReadOnly=1
 ```
 
-Sample output:
+## Building and Installation
 
-```bash
-$ curl localhost:8000/ghcr.io/tulilirockz/zirconium/usr-verity-sig:latest
-# {"rootHash":"6e3a4113bb8b6d1eebf5e0df64e5328e959684452ba1bef9bb4933d8eaafab57","certificateFingerprint":"6652a590231b5e764ce3f9d3ee0b8931bccb6a1d6e000bdac97bd06553bbaccd","signature":"MIIEgAYJKoZIhvcNAQcCoIIEcTCCBG0CAQExDzANBglghkgBZQMEAgEFADALBgkqhkiG9w0BBwGgggLnMIIC4zCCAcugAwIBAgIULFqPazPks+WbjdT1TGRPXiWtsfIwDQYJKoZIhvcNAQELBQAwGjEYMBYGA1UEAwwPbWtvc2kgb2YgcnVubmVyMB4XDTI2MDcwODAwNTAyOFoXDTI4MDcwNzAwNTAyOFowGjEYMBYGA1UEAwwPbWtvc2kgb2YgcnVubmVyMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArjaHm9zNIqocsF0W0aYhNf2hhn0wcv8EfoVsIbPXqccPwK2/CXWzGj3NTFmpfG3a+ahqFbpm8HWKAAkkc2j1uoqZcQGTSiVq8H7j24gSiiUgAynE33Tr38aKG7L40M9DbBBAfWRAXfrKqKxcLBkBulQNYN7dOrJS2pO5Ym2qT7sJfcGDhOnQ3tKtpfpMRHo93fetXtwO3QrDS81VQvxCrQPxxsKMd3McSaLvrjhMB/TCH1AFVA23x2WYUoG/Lx8E9mDJavSexjBcnsS7K55v1pxacK4F8OgJQUuw4pM15ya6JUxJ7DXZS0f24qCMxCpasS89GKC76l60E+88/f5vuQIDAQABoyEwHzAdBgNVHQ4EFgQUvbuGKXF71J0MtKiTizqq1KjFIhYwDQYJKoZIhvcNAQELBQADggEBAETHq8F2wqUkZf6px9EGmUfu6lRMFOJns9xHqrMMuhyDEKi9T+5rarAVs/mQFQ6zzW4hxyzLaVXpvNXaT9Cr/4565lTWss0T5qSEJrr3+yO3Zc66+F2JsjIeB2XyX0dcCs1eXLRcC4YifIMeVhs37DS4hmkPyQ/6n9HDJFsc9DUngHuJn3d3x1d73JsnP45eRNTW1yAXlT9M3JLLeAq30h7hRrpREpp0WQS1M9Lk4xyZy/jkIkJk2TQ9g8mc6TaRlNCpKTtnc7WKWNAb/fLoDgBG2HZJ8qyFz0+2U+ye4kyIrKuDP89x7Up5AktQ/dIkMJ/tTHDrFdENFYvaHUIaEmsxggFdMIIBWQIBATAyMBoxGDAWBgNVBAMMD21rb3NpIG9mIHJ1bm5lcgIULFqPazPks+WbjdT1TGRPXiWtsfIwDQYJYIZIAWUDBAIBBQAwDQYJKoZIhvcNAQEBBQAEggEAkbwL/TcmKq09LK8rdIwoblU6hCFNciPLeh2nNf4qn3r5GB9GSLquPy2tWQkQCxFPdpWPNpfgZTzv086rWef5S/QPYXjPtQBLsXClvI7a/T7h4BmfZhneJW8VeaBAb4IKh2q2taS4LxLXlL2PJWaCn7mj/AC/pt3xLPgHzJa6Zy+SSZo/2Pt0Ik0SwJLcm11vGAVflrqURTtnW0NlZiSuXh1NgG3fybpuk0kAnNpwCNhUYh2deQhowkTPnUzWSBJ2JPMK6oEzpYIZoUjw2Kh8QA0Eu5F6QuPc0NbIxHujV3kVx13FHLOzlfkn8wc84TRhgrk69IWWjO01Zm0cdbngjA=="}
+### OCI Image
+
 ```
 
-This is heavily WIP! This is supposed to also expose `.raw` endpoints for each of the images in a registry.
+```
 
-TODO:
-- [ ] Implement SHA256SUMs pattern in a github actions workflow
-- [ ] Implement a way of translating disk image names into OCI artifact names so we can pull them (`nvidia-runtime-x86-64_nightly.20260811.0.raw.zst` -> `ghcr.io/zirconium-dev/nvidia-runtime:nightly.20260811.0-x86_64`)
+### [Quadlet](https://docs.podman.io/en/v6.1.0/markdown/podman-quadlet.1.html)
+
+You can run `oras-proxy` as a service by utilizing quadlet containers. Apply it to your quadlet storage and start it.
+
+```bash
+podman quadlet install
+systemctl enable oras-proxy
+```
+
+### Source build
+
+```
+uv venv
+source .venv/bin/activate
+fastapi run
+```
+
