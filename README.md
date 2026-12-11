@@ -63,7 +63,7 @@ uv pip install -e .
 fastapi run
 ```
 
-A conveninece Justfile is also provided:
+A convenience Justfile is also provided:
 
 ```bash
 just run-server
