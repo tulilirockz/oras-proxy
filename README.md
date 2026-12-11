@@ -8,7 +8,11 @@ Proxy API for utilizing `oras`-pushed discoverable disk images from OCI registri
 
 [Discoverable Disk Images](https://uapi-group.org/specifications/specs/discoverable_disk_image/) can be utilized and fetched by systemd-sysupdate for a variety of purposes, mainly [systemd-sysexts](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysext.html) and [operating systems state](https://github.com/systemd/particleos), they are a robust method of packing the binaries and metadata they need to be properly applied to your system, they are fetched from a HTTP source and then applied to your system, this project implements a HTTP source off of an OCI registry so that infrastructure can be used instead of a bucket or HTTP server, this allows the reutilization of already existing infrastructure for OCI registries for this purpose instead, similarly to what is done with [Bootable Containers](https://bootc.dev/bootc/).
 
-<img width="1359" height="244" src="https://github.com/user-attachments/assets/af6b61ad-13a3-42e7-83db-400168ee276e" alt="Diagram showing how Oras Proxy works" />
+<picture>
+  <source width="1359" height="244" srcset="https://github.com/user-attachments/assets/af6b61ad-13a3-42e7-83db-400168ee276e" alt="Diagram showing how Oras Proxy works" media="(prefers-color-scheme: dark)"/>
+  <img width="1359" height="244" alt="excalidraw-oproxy-light" src="https://github.com/user-attachments/assets/d093cc55-065e-4ddc-850c-6787125d3cb3" />
+</picture>
+
 
 ## Usage
 
