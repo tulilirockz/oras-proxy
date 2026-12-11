@@ -12,14 +12,13 @@ upload:
     set -x
     # Testing specifically /usr because thats the _Base_ of everything, lets see if that works specifically FOR NOW
 
-    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
+    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005/optest}"
 
     # Components!
     find oras-proxy-test-image/mkosi.output/ -iname "*_*_*_*\.raw*" -not -iname "*\.usr*\.raw*" | while IFS= read -r ARTIFACT ; do
         # %M_@v_%a.efi
 
         PARSEABLE_ARTIFACT="$(basename "${ARTIFACT}")"
-        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}" | tr '[:upper:]' '[:lower:]')"
         COMPONENT_NAME_FULL="$(cut -f2 -d_ <<< "${PARSEABLE_ARTIFACT}")"
         IMAGE_VERSION="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}")"
         IMAGE_ARCHITECTURE="$(cut -f4 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f1 -d.)"
@@ -27,7 +26,7 @@ upload:
         NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
         pushd "$(dirname ${ARTIFACT})"
         # Any other UKIs will be determined by `uki_${COMPONENT_NAME_HERE}`
-        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
         popd
     done
 
@@ -35,14 +34,13 @@ upload:
         # %M_@v_%a.efi
 
         PARSEABLE_ARTIFACT="$(basename "${ARTIFACT}")"
-        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}" | tr '[:upper:]' '[:lower:]')"
         IMAGE_VERSION="$(cut -f2 -d_ <<< "${PARSEABLE_ARTIFACT}")"
         IMAGE_ARCHITECTURE="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f1 -d.)"
 
         NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
         pushd "$(dirname ${ARTIFACT})"
         # Any other UKIs will be determined by `uki_${COMPONENT_NAME_HERE}`
-        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/uki:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/uki:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}" "${PARSEABLE_ARTIFACT}"
         popd
     done
 
@@ -50,7 +48,6 @@ upload:
         # %M_@v_%a.usr-%a.@u.raw
 
         PARSEABLE_ARTIFACT="$(basename "${ARTIFACT}")"
-        IMAGE_NAME="$(cut -f1 -d_ <<< "${PARSEABLE_ARTIFACT}" | tr '[:upper:]' '[:lower:]')"
         IMAGE_VERSION="$(cut -f2 -d_ <<< "${PARSEABLE_ARTIFACT}")"
         IMAGE_ARCHITECTURE="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f1 -d.)"
         COMPONENT_NAME_FULL="$(cut -f3 -d_ <<< "${PARSEABLE_ARTIFACT}" | cut -f2 -d. | sed "s/-${IMAGE_ARCHITECTURE}//")"
@@ -58,7 +55,7 @@ upload:
 
         NON_SYSTEMD_IMAGE_ARCHITECTURE="$(tr - _ <<< "${IMAGE_ARCHITECTURE}" | sed 's/arm/aarch/')"
         pushd "$(dirname ${ARTIFACT})"
-        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${IMAGE_NAME}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}_${GUID_PARTITION}" "${PARSEABLE_ARTIFACT}"
+        oras push --artifact-platform "linux/${NON_SYSTEMD_IMAGE_ARCHITECTURE}" "${IMAGE_REGISTRY}/${COMPONENT_NAME_FULL}:${IMAGE_VERSION}_${IMAGE_ARCHITECTURE}_${GUID_PARTITION}" "${PARSEABLE_ARTIFACT}"
         popd
     done
     # Sample out: Pushed [registry] localhost:5005/usr:20261203022733703273514_x86-64_7bc08955ede3246bc0cf785b91b41370
@@ -82,7 +79,7 @@ generate-shasums $KEY_TO_BE_USED $PASSPHRASE_KEY $TARGET_DIR="../../cache":
 upload-shasums $TARGET_DIR="./cache":
     #!/usr/bin/env bash
     set -xeuo pipefail
-    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
+    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005/optest}"
     pushd "${TARGET_DIR}"
     oras push "${IMAGE_REGISTRY}/sha256sums:latest" SHA256SUMS
     oras push "${IMAGE_REGISTRY}/sha256sums-gpg:latest" SHA256SUMS.gpg
@@ -121,7 +118,7 @@ increment-shasums $KEY_TO_BE_USED $PASSPHRASE_KEY:
     {{ just }} generate-shasums "${KEY_TO_BE_USED}" "${PASSPHRASE_KEY}" "${SHASUMS_FILE_DIR}"
     mkdir -p "${SHASUMS_FILE_DIR}/remote" "${SHASUMS_FILE_DIR}/final"
 
-    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005}"
+    IMAGE_REGISTRY="${IMAGE_REGISTRY:-localhost:5005/optest}"
     pushd "${SHASUMS_FILE_DIR}/remote"
     oras pull "${IMAGE_REGISTRY}/sha256sums:latest" || true
     popd

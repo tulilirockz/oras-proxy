@@ -24,7 +24,7 @@ jobs:
     uses: ./.github/workflows/reusable-build-ddi.yaml
     secrets: inherit
     with:
-      image-name: oras-proxy-test-image
+      image-name: optest
       platforms: amd64,arm64
       image-description: "Oras-proxy test image DDI"
       image-license: "BSD-3-Clause"

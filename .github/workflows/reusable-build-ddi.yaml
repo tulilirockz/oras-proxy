@@ -186,7 +186,7 @@ jobs:
           cd test
           export PATH="${PATH}:$(dirname "$(which oras)")"
           # `find` might fail with permission denied for rootfses inside of mkosi.output
-          sudo env PATH=$PATH IMAGE_REGISTRY=$IMAGE_REGISTRY just upload
+          sudo env PATH=$PATH "IMAGE_REGISTRY=${IMAGE_REGISTRY}/${IMAGE_NAME}" just upload
 
       - name: Update checksums
         if: inputs.publish
@@ -195,5 +195,5 @@ jobs:
           CHECKSUM_PGP_KEY_PASSWORD: ${{ secrets.CHECKSUM_PGP_KEY_PASSWORD }}
         run: |
           cd test
-          IMAGE_REGISTRY="${IMAGE_REGISTRY}/optest"
+          IMAGE_REGISTRY="${IMAGE_REGISTRY}/${IMAGE_NAME}"
           just increment-shasums "${CHECKSUM_KEY_ID}" "${CHECKSUM_PGP_KEY_PASSWORD}"
