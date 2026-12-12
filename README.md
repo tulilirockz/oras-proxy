@@ -44,7 +44,7 @@ ReadOnly=1
 `oras-proxy` can be ran directly via an OCI runtime:
 
 ```bash
-podman run --rm -it -p 9676:9676 ghcr.io/tulilirockz/oras-proxy:latest
+podman run --rm -it -e ORAS_PROXY_REGISTRY=$YOUR_REGISTRY -p 9676:9676 ghcr.io/tulilirockz/oras-proxy:latest
 ```
 
 ### [Quadlet](https://docs.podman.io/en/v6.1.0/markdown/podman-quadlet.1.html)
@@ -53,23 +53,14 @@ You can run `oras-proxy` as a service by utilizing quadlet containers. Apply it 
 
 ```bash
 podman quadlet install https://raw.githubusercontent.com/tulilirockz/oras-proxy/refs/heads/main/oras-proxy.container
+# Modify the `.container` file to include your registry
 systemctl enable oras-proxy
 ```
 
 ### Source build
 
-For development, the service can be ran directly via Python: 
+For development, the service can be built/ran with Go: 
 
 ```bash
-uv venv
-source .venv/bin/activate
-uv pip install -e .
-fastapi run
+go run .
 ```
-
-A convenience Justfile is also provided:
-
-```bash
-just run-server
-```
-

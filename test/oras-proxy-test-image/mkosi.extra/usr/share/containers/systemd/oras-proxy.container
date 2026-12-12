@@ -1,0 +1,15 @@
+[Unit]
+Description=Oras-proxy quadlet service
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target
+
+[Container]
+AutoUpdate=registry
+Image=ghcr.io/tulilirockz/oras-proxy:latest
+PublishPort=9676:9676
+Environment=ORAS_PROXY_REGISTRY=ghcr.io/tulilirockz/optest

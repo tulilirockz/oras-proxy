@@ -1,0 +1,146 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+
+	"github.com/oras-project/oras-go/v3"
+	"github.com/oras-project/oras-go/v3/registry/remote"
+)
+
+func parse_registry_image(full_request *string) (string, string, error) {
+	if strings.Contains(*full_request, "SHA256SUMS") {
+		return fmt.Sprintf("%s", strings.ReplaceAll(strings.ToLower(*full_request), ".", "-")), "latest", nil
+	}
+
+	path_underscores := strings.Split(*full_request, "_")
+	if len(path_underscores) < 3 {
+		return "", "", fmt.Errorf("Failed parsing registry image")
+	}
+
+	image_version := path_underscores[1]
+	image_architecture_systemd := strings.Split(path_underscores[2], ".")[0]
+
+	// FIXME: Please Figure Out Something Better
+	extensions_split := strings.Split(*full_request, ".")
+	if extensions_split[len(extensions_split)-1] == "efi" {
+		// Now we know we are directly dealing with an UKI/EFI binary
+		// MatchPattern=%M_@v_%a.efi
+		return "uki", fmt.Sprintf("%s_%s", image_version, image_architecture_systemd), nil
+	} else if len(path_underscores) == 4 {
+		// Dealing with regular component
+		// MatchPattern=%M_sysext-name-here_@v_%a.raw
+		image_version = path_underscores[2]
+		image_architecture_systemd = strings.Split(path_underscores[3], ".")[0]
+		return path_underscores[1], fmt.Sprintf("%s_%s", image_version, image_architecture_systemd), nil
+	} else {
+		// `usr`-based component now
+		// MatchPattern=%M_@v_%a.usr-%a.@u.raw
+		component_name_full := strings.ReplaceAll(strings.Split(path_underscores[2], ".")[1], fmt.Sprintf("-%s", image_architecture_systemd), "")
+		guid_partition := strings.Split(path_underscores[2], ".")[2]
+
+		return component_name_full, fmt.Sprintf("%s_%s_%s", image_version, image_architecture_systemd, guid_partition), nil
+	}
+}
+
+func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request *http.Request) {
+	ctx := request.Context()
+
+	requestWriter.Header().Set("Content-Type", "text/event-stream")
+	requestWriter.Header().Set("Cache-Control", "no-cache")
+	requestWriter.Header().Set("Connection", "keep-alive")
+
+	requestedRawFile := request.PathValue("image")
+	slog.DebugContext(ctx, "Client initialized request", "path", requestedRawFile)
+
+	imageToFetch, tag, err := parse_registry_image(&requestedRawFile)
+	if err != nil {
+		http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+		return
+	}
+	slog.DebugContext(ctx, "Successfully parsed request", "image", imageToFetch, "tag", tag)
+
+	repo, err := remote.NewRepository(fmt.Sprintf("%s/%s", base_registry, imageToFetch))
+	if err != nil {
+		http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+		return
+	}
+
+	_, fetchedManifestContent, err := oras.FetchBytes(ctx, repo, tag, oras.DefaultFetchBytesOptions)
+	if err != nil {
+		http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+		return
+	}
+
+	var manifest ocispec.Manifest
+	if err := json.Unmarshal(fetchedManifestContent, &manifest); err != nil {
+		http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, layer := range manifest.Layers {
+		chungus, err := repo.Blobs().Fetch(ctx, layer)
+		if err != nil {
+			http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+			return
+		}
+		slog.InfoContext(ctx, "Fetching image", "registry", base_registry, "image", imageToFetch, "tag", tag)
+
+		const chunkSize = 4096
+		buf := make([]byte, chunkSize)
+
+		for {
+			n, err := chungus.Read(buf)
+			if n > 0 {
+				chunk := buf[:n]
+				requestWriter.Write(chunk)
+			}
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+				return
+			}
+		}
+	}
+}
+
+func main() {
+	slog.SetLogLoggerLevel(slog.LevelDebug)
+	ctx := context.Background()
+
+	baseRequest := os.Getenv("ORAS_PROXY_REGISTRY")
+	if baseRequest == "" {
+		slog.ErrorContext(ctx, "Failed finding registry for fetching image, none specified")
+		return
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/{image}", func(w http.ResponseWriter, r *http.Request) { fetch_blob(baseRequest, w, r) })
+
+	host := os.Getenv("ORAS_PROXY_HOST")
+	if host == "" {
+		host = "0.0.0.0"
+	}
+
+	port := os.Getenv("ORAS_PROXY_PORT")
+	if port == "" {
+		port = "9676"
+	}
+
+	slog.InfoContext(ctx, "Initializing server", "host", host, "port", port, "target_registry", baseRequest)
+	err := http.ListenAndServe(fmt.Sprintf("%s:%s", host, port), mux)
+	if err != nil {
+		slog.Error("Failed initializing server", "error", err)
+		return
+	}
+}

@@ -12,5 +12,4 @@ WantedBy=default.target
 AutoUpdate=registry
 Image=ghcr.io/tulilirockz/oras-proxy:latest
 PublishPort=9676:9676
-Environment=ORAS_PROXY_REGISTRY=ghcr.io/tulilirockz/optest
-Environment=UVICORN_PORT=9676
+Environment=ORAS_PROXY_REGISTRY=YOUR_REGISTRY_HERE
