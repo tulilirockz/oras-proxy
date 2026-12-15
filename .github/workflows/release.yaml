@@ -1,7 +1,4 @@
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -13,21 +10,12 @@ permissions:
 
 name: release-please
 
+env:
+  RELEASE_VERSION_TO_CREATE: v0.1.0
+
 jobs:
-  release_please:
-    runs-on: ubuntu-latest
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-    steps:
-      - uses: googleapis/release-please-action@v5
-        id: release
-        with:
-          release-type: simple
   publish_bin:
     name: Publish binary for release
-    needs: release_please
-    if: ${{ needs.release_please.outputs.release_created }}
     runs-on: ${{ matrix.platform == 'amd64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
     strategy:
       fail-fast: false
@@ -49,10 +37,10 @@ jobs:
           podman cp "$(podman create "localhost/cool-image:latest")":"/app/oras-proxy" "oras-proxy-${PLATFORM}" 
           echo "path=$(realpath "oras-proxy-${PLATFORM}")" >> "${GITHUB_OUTPUT}"
 
-      - name: Upload Release Artifact
+      - name: Create and Upload Release Artifact
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ needs.release_please.outputs.tag_name }}
           BINARY_PATH: ${{ steps.binary.outputs.path }}
         run: |
-          gh release upload ${{ needs.release_please.outputs.tag_name }} "${BINARY_PATH}"
+          gh release create --generate-notes --fail-on-no-commits "${RELEASE_VERSION_TO_CREATE}" "${BINARY_PATH}"
