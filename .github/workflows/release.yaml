@@ -11,7 +11,7 @@ permissions:
 name: release-please
 
 env:
-  RELEASE_VERSION_TO_CREATE: v0.1.0
+  RELEASE_VERSION_TO_CREATE: v0.1.1
 
 jobs:
   publish_bin:
@@ -22,7 +22,7 @@ jobs:
       matrix:
         platform: [amd64, arm64]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install dependencies
         run: |
@@ -34,13 +34,53 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           podman build -t cool-image:latest .
-          podman cp "$(podman create "localhost/cool-image:latest")":"/app/oras-proxy" "oras-proxy-${PLATFORM}" 
+          mkdir -p /tmp/outputs
+          podman cp "$(podman create "localhost/cool-image:latest")":"/app/oras-proxy" "/tmp/outputs/oras-proxy-${PLATFORM}" 
           echo "path=$(realpath "oras-proxy-${PLATFORM}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload Output Artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ env.RELEASE_VERSION_TO_CREATE }}-${{ matrix.platform }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            /tmp/outputs/*
+
+  manifest:
+    name: Create Release
+    runs-on: ubuntu-26.04
+    needs:
+      - publish_bin
+    if: always()
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Exit on failure
+        shell: bash
+        env:
+          JOBS: ${{ toJson(needs) }}
+        run: |
+          for i in $(jq -r 'to_entries[] | .value.result' <<< "${JOBS}"); do
+            if [ "$i" != "success" ] && [ "$i" != "skipped" ]; then
+              echo "Status check not okay!"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Fetch Build Outputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: ${{ env.RELEASE_VERSION_TO_CREATE }}-*
+          merge-multiple: true
+          path: /tmp/outputs
 
       - name: Create and Upload Release Artifact
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ needs.release_please.outputs.tag_name }}
-          BINARY_PATH: ${{ steps.binary.outputs.path }}
         run: |
-          gh release create --generate-notes --fail-on-no-commits "${RELEASE_VERSION_TO_CREATE}" "${BINARY_PATH}"
+          gh release create --generate-notes --fail-on-no-commits "${RELEASE_VERSION_TO_CREATE}" /tmp/outputs/*
