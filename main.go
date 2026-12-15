@@ -33,6 +33,16 @@ func parse_registry_image(full_request *string) (string, string, error) {
 	extensions_split := strings.Split(*full_request, ".")
 	if extensions_split[len(extensions_split)-1] == "efi" {
 		// Now we know we are directly dealing with an UKI/EFI binary
+
+		// If we are handling any addons
+		if len(path_underscores) == 4 {
+			// MatchPattern=%M_component-name-here_@v_%a.efi
+			component_name = path_underscores[1]
+			image_version = path_underscores[2]
+			image_architecture_systemd = strings.Split(path_underscores[3], ".")[0]
+			return fmt.Sprintf("uki-%s", component_name), fmt.Sprintf("%s_%s", image_version, image_architecture_systemd), nil
+		}
+
 		// MatchPattern=%M_@v_%a.efi
 		return "uki", fmt.Sprintf("%s_%s", image_version, image_architecture_systemd), nil
 	} else if len(path_underscores) == 4 {
