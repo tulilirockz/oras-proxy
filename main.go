@@ -98,6 +98,7 @@ func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request
 
 	for _, layer := range manifest.Layers {
 		chungus, err := repo.Blobs().Fetch(ctx, layer)
+		defer chungus.Close()
 		if err != nil {
 			http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
 			return
@@ -107,17 +108,26 @@ func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request
 		const chunkSize = 4096
 		buf := make([]byte, chunkSize)
 
+		wroteHeader := false
 		for {
 			n, err := chungus.Read(buf)
 			if n > 0 {
 				chunk := buf[:n]
-				requestWriter.Write(chunk)
+				if _, werr := requestWriter.Write(chunk); werr != nil {
+					slog.Error("Failed writing chunk", "error", werr)
+					return
+				}
+				wroteHeader = true
 			}
 			if err == io.EOF {
 				break
 			}
 			if err != nil {
-				http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+				if !wroteHeader {
+					http.Error(requestWriter, err.Error(), http.StatusBadRequest)
+				} else {
+					slog.Error("stream read failed after headers", "error", err)
+				}
 				return
 			}
 		}
