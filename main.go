@@ -107,7 +107,11 @@ func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request
 		for retryNum := range retries {
 			blobData, err := repo.Blobs().Fetch(ctx, layer)
 			if err != nil {
-				http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
+				slog.ErrorContext(ctx, "Failed fetching blob manifest", "error", err)
+				if retryNum != retries {
+					slog.ErrorContext(ctx, "Failed writing stream, attemping to resume fetch", "attempt", retryNum)
+					continue retryLoop
+				}
 				return
 			}
 			defer blobData.Close()
@@ -128,6 +132,10 @@ func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request
 					bytesWrittenTotal = bytesWrittenTotal + bytesRecieved
 					if _, werr := requestWriter.Write(chunk); werr != nil {
 						slog.Error("Failed writing chunk", "error", werr)
+						if retryNum != retries {
+							slog.ErrorContext(ctx, "Failed writing stream, attemping to resume fetch", "attempt", retryNum)
+							continue retryLoop
+						}
 						return
 					}
 				}
