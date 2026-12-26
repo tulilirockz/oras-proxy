@@ -97,6 +97,7 @@ func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request
 	}
 
 	for _, layer := range manifest.Layers {
+		requestWriter.Header().Set("Content-Length", fmt.Sprintf("%d", layer.Size))
 		chungus, err := repo.Blobs().Fetch(ctx, layer)
 		defer chungus.Close()
 		if err != nil {
