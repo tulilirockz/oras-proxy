@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -61,7 +62,7 @@ func parse_registry_image(full_request *string) (string, string, error) {
 	}
 }
 
-func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request *http.Request) {
+func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request *http.Request, retries int) {
 	ctx := request.Context()
 
 	requestWriter.Header().Set("Content-Type", "text/event-stream")
@@ -98,39 +99,51 @@ func fetch_blob(base_registry string, requestWriter http.ResponseWriter, request
 
 	for _, layer := range manifest.Layers {
 		requestWriter.Header().Set("Content-Length", fmt.Sprintf("%d", layer.Size))
-		chungus, err := repo.Blobs().Fetch(ctx, layer)
-		defer chungus.Close()
-		if err != nil {
-			http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
-			return
-		}
-		slog.InfoContext(ctx, "Fetching image", "registry", base_registry, "image", imageToFetch, "tag", tag)
 
-		const chunkSize = 4096
-		buf := make([]byte, chunkSize)
+		bytesWrittenTotal := 0 // Must be same as layer.Size in the end. We are going to incrementally return a stream because there is no other good way of doing this afaik. FIXME: figure out something something more reliable.
+		// Testing this code is particularly difficult because TCP connections last a while. Try getting a VPN and pointing to another country then coming back, it should kill the connection no matter what
 
-		wroteHeader := false
-		for {
-			n, err := chungus.Read(buf)
-			if n > 0 {
-				chunk := buf[:n]
-				if _, werr := requestWriter.Write(chunk); werr != nil {
-					slog.Error("Failed writing chunk", "error", werr)
-					return
-				}
-				wroteHeader = true
-			}
-			if err == io.EOF {
-				break
-			}
+	retryLoop: // This is ugly, FIXME: figure out something prettier than using labels here
+		for retryNum := range retries {
+			blobData, err := repo.Blobs().Fetch(ctx, layer)
 			if err != nil {
-				if !wroteHeader {
-					http.Error(requestWriter, err.Error(), http.StatusBadRequest)
-				} else {
-					slog.Error("stream read failed after headers", "error", err)
-				}
+				http.Error(requestWriter, fmt.Sprintf("%s", err), http.StatusBadRequest)
 				return
 			}
+			defer blobData.Close()
+
+			slog.InfoContext(ctx, "Fetching image", "registry", base_registry, "image", imageToFetch, "tag", tag, "attempt", retryNum)
+			if retryNum != 0 {
+				slog.DebugContext(ctx, "Resume attempt happening, skipping until bytes requested", "bytes_written", bytesWrittenTotal)
+				io.CopyN(io.Discard, blobData, int64(bytesWrittenTotal))
+			}
+
+			const chunkSize = 4096 // completely arbitrary, FIXME: figure out better value
+			buf := make([]byte, chunkSize)
+
+			for {
+				bytesRecieved, err := blobData.Read(buf)
+				if bytesRecieved > 0 {
+					chunk := buf[:bytesRecieved]
+					bytesWrittenTotal = bytesWrittenTotal + bytesRecieved
+					if _, werr := requestWriter.Write(chunk); werr != nil {
+						slog.Error("Failed writing chunk", "error", werr)
+						return
+					}
+				}
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					slog.ErrorContext(ctx, "stream read failed after headers", "error", err)
+					if retryNum != retries {
+						slog.ErrorContext(ctx, "Failed writing stream, attemping to resume fetch", "attempt", retryNum)
+						continue retryLoop
+					}
+					return
+				}
+			}
+			return
 		}
 	}
 }
@@ -145,8 +158,13 @@ func main() {
 		return
 	}
 
+	retries, err := strconv.Atoi(os.Getenv("ORAS_PROXY_RETRIES"))
+	if err != nil {
+		retries = 5
+	}
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("/{image}", func(w http.ResponseWriter, r *http.Request) { fetch_blob(baseRequest, w, r) })
+	mux.HandleFunc("/{image}", func(w http.ResponseWriter, r *http.Request) { fetch_blob(baseRequest, w, r, retries) })
 
 	host := os.Getenv("ORAS_PROXY_HOST")
 	if host == "" {
@@ -159,7 +177,7 @@ func main() {
 	}
 
 	slog.InfoContext(ctx, "Initializing server", "host", host, "port", port, "target_registry", baseRequest)
-	err := http.ListenAndServe(fmt.Sprintf("%s:%s", host, port), mux)
+	err = http.ListenAndServe(fmt.Sprintf("%s:%s", host, port), mux)
 	if err != nil {
 		slog.Error("Failed initializing server", "error", err)
 		return
